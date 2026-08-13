@@ -33,36 +33,54 @@ let tokenizer = null;
 let model = null;
 let loading = null;
 let stopper = null;
+let support = null;        // cached; see checkSupport
+let preferredDtype = null; // set by the page, persists across reloads
 
 const post = (msg) => self.postMessage(msg);
 
-/* Safari is happiest in float16 and the q4f16 build keeps its KV cache in
-   float16 too. Chrome on Android runs the plain q4 build well. */
+/* q4     — 4-bit weights, float32 KV cache and activations.
+   q4f16  — same 4-bit weights, float16 everywhere else. Roughly half the
+            runtime memory, which is the difference between working and losing
+            the GPU device on a phone with less RAM to spare.
+
+   Safari defaults to q4f16 because it prefers float16 throughout. Everything
+   else defaults to q4 and can be moved to q4f16 by the page if the device
+   turns out not to cope. */
 function chooseDtype() {
+  if (preferredDtype) return preferredDtype;
   const isSafari = typeof env.isSafari === 'function'
     ? env.isSafari()
     : /^((?!chrome|android).)*safari/i.test(self.navigator.userAgent);
   return isSafari ? 'q4f16' : 'q4';
 }
 
+/* Cached deliberately. Each requestAdapter() hands back an adapter that is then
+   dropped for the garbage collector, and a released adapter is one of the ways
+   the underlying WebGPU instance goes away — the very failure this app hit. Ask
+   once, keep the answer. */
 async function checkSupport() {
+  if (support) return support;
+
   if (!('gpu' in self.navigator)) {
-    return { ok: false, reason: 'no-webgpu' };
+    support = { ok: false, reason: 'no-webgpu' };
+    return support;
   }
   try {
     const adapter = await self.navigator.gpu.requestAdapter();
-    if (!adapter) return { ok: false, reason: 'no-adapter' };
-    return { ok: true, f16: adapter.features.has('shader-f16') };
+    support = adapter
+      ? { ok: true, f16: adapter.features.has('shader-f16') }
+      : { ok: false, reason: 'no-adapter' };
   } catch (err) {
-    return { ok: false, reason: err.message };
+    support = { ok: false, reason: err.message };
   }
+  return support;
 }
 
 async function load() {
-  const support = await checkSupport();
-  if (!support.ok) {
-    const err = new Error(support.reason);
-    err.code = support.reason;
+  const state = await checkSupport();
+  if (!state.ok) {
+    const err = new Error(state.reason);
+    err.code = state.reason;
     throw err;
   }
 
@@ -151,9 +169,12 @@ async function generate({ id, system, input, maxTokens }) {
 self.addEventListener('message', async (event) => {
   const { type } = event.data;
 
+  // The page owns this choice and remembers it between visits.
+  if (event.data.dtype) preferredDtype = event.data.dtype;
+
   try {
     if (type === 'check') {
-      post({ type: 'support', ...(await checkSupport()) });
+      post({ type: 'support', ...(await checkSupport()), dtype: chooseDtype() });
     } else if (type === 'load') {
       await ensureLoaded();
     } else if (type === 'generate') {
@@ -162,11 +183,21 @@ self.addEventListener('message', async (event) => {
       if (stopper) stopper.interrupt();
     }
   } catch (err) {
+    // WebGPU and ONNX Runtime failures often carry the useful part in the error
+    // name or the first stack frame rather than the message — and on a phone
+    // there is no console to go and look, so send all of it.
+    const parts = [];
+    if (err && err.name && err.name !== 'Error') parts.push(err.name);
+    parts.push((err && err.message) || String(err));
+    if (err && err.stack) {
+      const frame = String(err.stack).split('\n').find((l) => /:\d+:\d+/.test(l));
+      if (frame) parts.push(frame.trim());
+    }
     post({
       type: 'error',
       id: event.data.id,
-      code: err.code || 'failed',
-      message: err.message || String(err),
+      code: (err && err.code) || 'failed',
+      message: parts.join(' — '),
     });
   }
 });

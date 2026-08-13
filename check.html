@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writer's Flow — Can My Phone Run It?</title>
+<style>
+  :root {
+    --bg: #FAF3E8; --card: #FFF8F0; --text: #3B2F2F; --muted: #7A6B5D;
+    --accent: #C7652E; --good: #5F7F4A; --bad: #B03A2E; --warn: #B8860B;
+    --divider: #D4C4A8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#221A16; --card:#2C221C; --text:#F0E2D2; --muted:#A8917E;
+            --accent:#D9793F; --good:#8FB36A; --bad:#E0705F; --warn:#D9A62E;
+            --divider:#4A3A2E; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 22px 16px 60px; background: var(--bg); color: var(--text);
+    font: 16px/1.6 "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  h1 { font-family: Georgia, serif; font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: .9rem; margin: 0 0 22px; }
+  .verdict {
+    border-radius: 14px; padding: 18px; margin-bottom: 20px; color: #FFF8F0;
+    background: var(--muted); font-size: 1.05rem; font-weight: 600;
+  }
+  .verdict.good { background: var(--good); }
+  .verdict.bad  { background: var(--bad); }
+  .verdict.warn { background: var(--warn); }
+  .verdict small { display: block; font-weight: 400; font-size: .87rem; margin-top: 7px; opacity: .95; }
+  .card { background: var(--card); border-radius: 14px; padding: 6px 16px; margin-bottom: 16px;
+          box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  .row { display: flex; justify-content: space-between; gap: 12px;
+         padding: 11px 0; border-bottom: 1px solid var(--divider); font-size: .92rem; }
+  .row:last-child { border-bottom: 0; }
+  .row .k { color: var(--muted); flex: 0 0 auto; }
+  .row .v { text-align: right; font-variant-numeric: tabular-nums; word-break: break-word; }
+  .v.ok   { color: var(--good); font-weight: 600; }
+  .v.no   { color: var(--bad);  font-weight: 600; }
+  .v.mid  { color: var(--warn); font-weight: 600; }
+  h2 { font-family: Georgia, serif; font-size: 1rem; margin: 24px 0 8px; color: var(--muted);
+       text-transform: uppercase; letter-spacing: .05em; }
+  button {
+    width: 100%; border: 0; border-radius: 999px; background: var(--accent); color: #FFF8F0;
+    font: inherit; font-weight: 600; padding: 14px; cursor: pointer; margin-top: 8px;
+  }
+  button:disabled { opacity: .5; }
+  pre { white-space: pre-wrap; word-break: break-word; font-size: .8rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🍂 Can my phone run Writer's Flow?</h1>
+  <p class="sub">Checks whether this device can hold the writing model in memory. Nothing is downloaded — this only asks the phone what it can do.</p>
+
+  <div class="verdict" id="verdict">Checking…</div>
+
+  <h2>The essentials</h2>
+  <div class="card" id="essentials"></div>
+
+  <h2>Memory test</h2>
+  <div class="card" id="memory">
+    <div class="row"><span class="k">Not run yet</span><span class="v">—</span></div>
+  </div>
+  <button id="run">Run the memory test</button>
+
+  <h2>Details</h2>
+  <div class="card"><pre id="details">—</pre></div>
+</div>
+
+<script>
+'use strict';
+
+// The model needs roughly this much on the GPU: ~811MB of Q4 weights plus
+// working room for the KV cache and activations.
+const NEEDED_MB = 1100;
+const CHUNK_MB = 64;
+
+const $ = (id) => document.getElementById(id);
+const MB = 1024 * 1024;
+
+function row(parent, key, value, cls) {
+  const el = document.createElement('div');
+  el.className = 'row';
+  el.innerHTML = `<span class="k"></span><span class="v ${cls || ''}"></span>`;
+  el.querySelector('.k').textContent = key;
+  el.querySelector('.v').textContent = value;
+  parent.appendChild(el);
+}
+
+function verdict(kind, headline, detail) {
+  const v = $('verdict');
+  v.className = 'verdict ' + kind;
+  v.innerHTML = '';
+  v.append(headline);
+  if (detail) {
+    const s = document.createElement('small');
+    s.textContent = detail;
+    v.appendChild(s);
+  }
+}
+
+let adapter = null;
+
+async function inspect() {
+  const box = $('essentials');
+  box.innerHTML = '';
+  const notes = [];
+
+  // WebGPU needs a secure context: https:// or localhost. A plain http://
+  // address on the local network reports "not supported" even when it is.
+  const secure = window.isSecureContext;
+  row(box, 'Secure connection (https)', secure ? 'yes' : 'NO', secure ? 'ok' : 'no');
+  if (!secure) {
+    notes.push('This page was not loaded over https, so the phone hides WebGPU. '
+             + 'The result below is not trustworthy until it is served over https.');
+  }
+
+  const hasGPU = 'gpu' in navigator;
+  row(box, 'WebGPU available', hasGPU ? 'yes' : 'NO', hasGPU ? 'ok' : 'no');
+
+  if (hasGPU) {
+    try {
+      adapter = await navigator.gpu.requestAdapter();
+    } catch (e) {
+      notes.push('requestAdapter failed: ' + e.message);
+    }
+  }
+  row(box, 'Graphics adapter', adapter ? 'found' : 'none', adapter ? 'ok' : 'no');
+
+  if (adapter) {
+    // shader-f16 matters: iPhone Safari is happiest in float16, and the model
+    // ships a q4f16 build that keeps its cache in float16 too.
+    const f16 = adapter.features.has('shader-f16');
+    row(box, 'float16 support (shader-f16)', f16 ? 'yes' : 'no', f16 ? 'ok' : 'mid');
+
+    const maxBuf = adapter.limits.maxBufferSize / MB;
+    const maxBind = adapter.limits.maxStorageBufferBindingSize / MB;
+    row(box, 'Largest single buffer', Math.round(maxBuf) + ' MB', maxBuf >= 256 ? 'ok' : 'mid');
+    row(box, 'Largest bound buffer', Math.round(maxBind) + ' MB', maxBind >= 128 ? 'ok' : 'mid');
+  }
+
+  // Room to keep the model on disk between sessions.
+  let quotaMB = null;
+  if (navigator.storage && navigator.storage.estimate) {
+    const est = await navigator.storage.estimate();
+    quotaMB = est.quota / MB;
+    row(box, 'Storage allowance', Math.round(quotaMB) + ' MB',
+        quotaMB > 1500 ? 'ok' : quotaMB > 900 ? 'mid' : 'no');
+  }
+
+  if (navigator.storage && navigator.storage.persist) {
+    const persisted = await navigator.storage.persisted();
+    row(box, 'Storage protected from cleanup', persisted ? 'yes' : 'not yet',
+        persisted ? 'ok' : 'mid');
+  }
+
+  if (navigator.deviceMemory) {
+    row(box, 'Device memory (approx)', navigator.deviceMemory + ' GB',
+        navigator.deviceMemory >= 4 ? 'ok' : 'mid');
+  }
+
+  $('details').textContent =
+    'User agent:\n' + navigator.userAgent +
+    (adapter && adapter.info
+      ? `\n\nGPU: ${adapter.info.vendor || '?'} / ${adapter.info.architecture || '?'}`
+      : '') +
+    (notes.length ? '\n\n' + notes.join('\n\n') : '');
+
+  if (!secure) {
+    verdict('warn', 'Load this page over https first',
+      'Phones only expose WebGPU on secure pages. Put this on GitHub Pages and open it again.');
+  } else if (!adapter) {
+    verdict('bad', 'This phone cannot run the model',
+      'No WebGPU. The app would have to stay on your computer.');
+  } else if (quotaMB !== null && quotaMB < 900) {
+    verdict('warn', 'WebGPU works, but storage looks tight',
+      'The model needs about 811 MB kept on the device. Run the memory test below.');
+  } else {
+    verdict('warn', 'WebGPU works — now test the memory',
+      'The deciding question is whether the phone will hand over about 1 GB. Tap the button.');
+  }
+
+  $('run').disabled = !adapter;
+}
+
+/* Asks the GPU for memory in 64MB pieces until it refuses or we reach what the
+   model needs. This is the number that decides whether the phone version is
+   real, and it is much cheaper to learn now than after an 811MB download. */
+async function memoryTest() {
+  const box = $('memory');
+  box.innerHTML = '';
+  $('run').disabled = true;
+  $('run').textContent = 'Testing…';
+
+  let device;
+  try {
+    device = await adapter.requestDevice({
+      requiredLimits: {
+        maxBufferSize: adapter.limits.maxBufferSize,
+        maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+      },
+    });
+  } catch (e) {
+    row(box, 'Could not start GPU', e.message, 'no');
+    verdict('bad', 'This phone cannot run the model', e.message);
+    $('run').textContent = 'Run the memory test';
+    return;
+  }
+
+  let lost = false;
+  device.lost.then(() => { lost = true; });
+
+  const buffers = [];
+  let allocated = 0;
+
+  try {
+    while (allocated < NEEDED_MB && !lost) {
+      device.pushErrorScope('out-of-memory');
+      const buf = device.createBuffer({
+        size: CHUNK_MB * MB,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const err = await device.popErrorScope();
+      if (err) { buf.destroy(); break; }
+      buffers.push(buf);
+      allocated += CHUNK_MB;
+      // Let the page breathe so the browser doesn't consider it hung.
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } catch (e) {
+    row(box, 'Stopped early', e.message, 'mid');
+  }
+
+  const held = allocated;
+  buffers.forEach((b) => b.destroy());
+  device.destroy();
+
+  row(box, 'Memory the phone handed over', held + ' MB', held >= NEEDED_MB ? 'ok' : 'no');
+  row(box, 'Needed for the model', NEEDED_MB + ' MB');
+  row(box, 'GPU stayed alive', lost ? 'NO — it crashed' : 'yes', lost ? 'no' : 'ok');
+
+  if (lost) {
+    verdict('bad', 'The phone gave out under the load',
+      'The GPU was lost during the test. Writer\'s Flow would crash the same way.');
+  } else if (held >= NEEDED_MB) {
+    verdict('good', 'Your phone can run Writer\'s Flow',
+      `It handed over ${held} MB without complaint. Worth building the phone version.`);
+  } else if (held >= 700) {
+    verdict('warn', 'Borderline — it might work',
+      `Only ${held} MB of the ${NEEDED_MB} MB wanted. A smaller model would be the safer bet.`);
+  } else {
+    verdict('bad', 'Not enough memory for this model',
+      `Only ${held} MB available. Writer\'s Flow needs roughly ${NEEDED_MB} MB.`);
+  }
+
+  $('run').textContent = 'Run again';
+  $('run').disabled = false;
+}
+
+$('run').addEventListener('click', memoryTest);
+inspect();
+</script>
+</body>
+</html>

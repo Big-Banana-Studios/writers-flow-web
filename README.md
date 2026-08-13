@@ -1,21 +1,15 @@
-# Writer's Flow — phone version
+# 🍂 Writer's Flow — phone version
 
-The plan: the same nine tabs, running **on your phone**, installed to your home
-screen, working with no signal. The model runs inside the browser using WebGPU
-instead of on your computer.
+The same nine tabs as the computer version, running **on your phone**. Install
+it to your home screen once and it works with no signal — on a plane, in the
+woods, anywhere.
 
-Right now this folder holds **one page: a compatibility check.** Before building
-the whole thing, we need to know whether your phone will actually hold a model
-this size. That answer takes ten seconds and saves a lot of wasted work.
+The model runs inside the browser using WebGPU. Nothing you type is sent
+anywhere, because there's nowhere for it to go: your phone does the thinking.
 
 ---
 
-## Step 1 — Put this on the web
-
-The check has to be served over `https`. Phones deliberately hide WebGPU on
-plain `http`, so opening this from your computer over home wifi would report
-"not supported" even on a phone that works fine. GitHub Pages gives us `https`
-for free.
+## Publishing it
 
 ### 1. Make the repository
 
@@ -25,76 +19,64 @@ Go to **https://github.com/new** and set:
 |---|---|
 | Repository name | `writers-flow` |
 | Public / Private | **Public** (Pages is free only for public repos) |
-| Add a README | **leave unticked** — this folder already has one |
-
-Click **Create repository**. Leave that page open; you'll want the URL.
+| Add a README | **leave unticked** |
 
 ### 2. Push this folder up
 
-Open PowerShell in this folder and run these, replacing `YOUR-USERNAME`:
+In PowerShell, in this folder, replacing `YOUR-USERNAME`:
 
 ```powershell
 git remote add origin https://github.com/YOUR-USERNAME/writers-flow.git
-git branch -M main
 git push -u origin main
 ```
 
-The first push will ask you to sign in to GitHub. That's expected.
+The first push opens a browser window to sign in to GitHub. That's expected.
+
+*(Already pushed once? Just `git push` — the remote is set.)*
 
 ### 3. Turn Pages on
 
-In your new repository on github.com:
+In the repository on github.com: **Settings** → **Pages** → Source:
+**Deploy from a branch** → Branch **main**, folder **/ (root)** → **Save**.
 
-**Settings** → **Pages** (left sidebar) → under **Source** choose
-**Deploy from a branch** → Branch: **main**, folder: **/ (root)** → **Save**.
-
-Wait about a minute. The page will then be live at:
-
-```
-https://YOUR-USERNAME.github.io/writers-flow/
-```
+After a minute it's live at `https://YOUR-USERNAME.github.io/writers-flow/`.
 
 ---
 
-## Step 2 — Run the check on your phone
+## Using it on your phone
 
-Open that address **on your phone** (not your computer — we're testing the
-phone's hardware). Then tap **Run the memory test**.
+1. Open that address in **Chrome on your phone**.
+2. It'll offer to download the model — **about 811 MB, once. Do this on wifi.**
+   Keep the screen open while it downloads.
+3. When it finishes, the app opens and you can write.
+4. Tap **⬇️ Add to home screen** in the sidebar. Now it opens like a normal app
+   and works offline.
 
-You'll get one of three answers:
+After the first time, opening the app loads the model straight from the phone.
+No download, no signal needed.
 
-| Verdict | What it means |
-|---|---|
-| 🟢 **Your phone can run Writer's Flow** | Build it. Everything else is straightforward from here. |
-| 🟡 **Borderline** | It may work but could crash under load. A smaller model would be the safer bet. |
-| 🔴 **Not enough memory** / **cannot run** | The phone version isn't viable with this model. Worth knowing now rather than after an 811MB download. |
+### If it says your phone can't run it
 
-Send me the verdict and the numbers underneath it, and I'll take it from there.
+Open `https://YOUR-USERNAME.github.io/writers-flow/check.html` — the
+compatibility check. It reports exactly what's missing and how much memory your
+phone was willing to give. Send me those numbers.
 
 ---
 
-## What the full version will look like
+## Honest expectations
 
-Once the check passes:
+**Speed is unknown until you try it.** Your phone's GPU might beat your laptop's
+CPU or lose to it. The computer version manages about 14 tokens a second.
 
-- **This repo holds the app only** (~50KB of HTML, CSS and JavaScript). GitHub
-  Pages has a hard 100MB per-file limit and refuses to serve Git LFS files, so
-  the 811MB model *cannot* live here.
-- **The model downloads from HuggingFace's CDN** the first time you open the
-  app — one 811MB download, on wifi — and is then cached on the phone.
-- **A service worker + web app manifest** make it installable to your home
-  screen. Once installed it opens like a normal app and runs with no signal.
-- **Nothing is sent anywhere.** Same as the computer version: the model runs on
-  your device, so what you write never leaves the phone.
+**It may crash on some phones.** Transformers.js has open bug reports about
+models this size on mobile — mostly iPhones, which is why Android is the better
+bet. If it dies partway through, that's the known failure, not something you did.
 
-### Things I can't promise yet
+**The first download is 811 MB.** Wifi only. It's cached afterwards, but if you
+clear your browser data it downloads again.
 
-- **Speed.** Your phone's GPU may be faster or slower than your laptop's CPU.
-  Genuinely unknown until we try it.
-- **Stability.** transformers.js has open bug reports about crashes with models
-  this size, mostly on iPhones. Android is the better-behaved side, which is why
-  the memory check matters.
-- **The first download is 811MB.** Do it on wifi, not mobile data.
+**Storage.** The model sits in your phone's browser storage. Installing to the
+home screen makes the browser far less likely to clear it.
 
 ---
 
@@ -102,8 +84,30 @@ Once the check passes:
 
 | File | What it does |
 |---|---|
-| `index.html` | The compatibility check — currently the whole site |
-| `.nojekyll` | Tells GitHub Pages to serve files as-is |
+| `index.html` | The app |
+| `app.js` | Screen logic — tabs, output, download progress |
+| `worker.js` | **Runs the model.** The phone's replacement for the Python server |
+| `prompts.js` | **The nine tab instructions — edit these** |
+| `style.css` | Autumn theme, phone-first |
+| `sw.js` | Makes the app itself work offline |
+| `manifest.webmanifest` | Lets it install to the home screen |
+| `check.html` | Compatibility check |
+| `icons/` | Home screen icons |
 
-The computer version lives in `../writers-flow/` and is unaffected by any of
-this. It keeps working exactly as it does now.
+### Two copies of the prompts
+
+`prompts.js` here and `prompts.py` in the computer version hold the same nine
+prompts. **If you change one, change the other**, or the two versions will start
+behaving differently. The tab names are checked to match; the wording isn't.
+
+### Why the model isn't in this repository
+
+GitHub rejects any file over 100 MB and refuses to serve Git LFS files through
+Pages. Our weights are 811 MB, so they can't live here. Instead the app fetches
+them from Hugging Face's CDN on first run and the browser caches them. This is
+why the repo is tiny and the first run is slow.
+
+---
+
+The computer version lives in `../writers-flow/` and is completely independent.
+Neither one affects the other.

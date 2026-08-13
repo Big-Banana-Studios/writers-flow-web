@@ -1,0 +1,98 @@
+/* Service worker — makes the app itself work with no signal.
+
+   Scope note: this caches the *app* (a few small files plus the Transformers.js
+   library). It does NOT cache the model. Transformers.js keeps the model
+   weights and the ONNX Runtime binaries in its own cache under
+   'transformers-cache', so the two don't overlap and we must never delete
+   caches we didn't create — that would throw away an 811MB download. */
+
+const VERSION = 'v1';
+const SHELL = `writers-flow-shell-${VERSION}`;
+
+const LIBRARY =
+  'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0/dist/transformers.web.js';
+
+const SHELL_FILES = [
+  './',
+  './index.html',
+  './app.js',
+  './worker.js',
+  './prompts.js',
+  './style.css',
+  './check.html',
+  './manifest.webmanifest',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    // Our own files must all land; the CDN library is allowed to fail here
+    // (no signal on first load) and gets picked up by the fetch handler later.
+    await cache.addAll(SHELL_FILES);
+    try {
+      await cache.add(new Request(LIBRARY, { mode: 'cors' }));
+    } catch (err) {
+      console.warn('Library not pre-cached:', err);
+    }
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(
+      keys
+        // Only ever clear our own older shells. Anything else on this origin,
+        // including the model cache, is left strictly alone.
+        .filter((k) => k.startsWith('writers-flow-shell-') && k !== SHELL)
+        .map((k) => caches.delete(k)),
+    );
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  // Let Transformers.js manage its own model traffic — it has a smarter cache
+  // for these than we do, and they're far too big to duplicate.
+  if (url.hostname.endsWith('huggingface.co') || url.hostname.endsWith('hf.co')) return;
+
+  // The library: cache-first, since it never changes at a pinned version.
+  if (request.url === LIBRARY || url.hostname === 'cdn.jsdelivr.net') {
+    event.respondWith((async () => {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) (await caches.open(SHELL)).put(request, response.clone());
+      return response;
+    })());
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return;
+
+  // App files: try the network so edits show up, fall back to cache offline.
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(request);
+      if (response.ok) (await caches.open(SHELL)).put(request, response.clone());
+      return response;
+    } catch {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      if (request.mode === 'navigate') {
+        const shell = await caches.match('./index.html');
+        if (shell) return shell;
+      }
+      throw new Error('offline and not cached');
+    }
+  })());
+});

@@ -16,6 +16,7 @@
 import {
   AutoModelForCausalLM,
   AutoTokenizer,
+  InterruptableStoppingCriteria,
   TextStreamer,
   env,
 } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0';
@@ -31,7 +32,7 @@ env.useWasmCache = true;
 let tokenizer = null;
 let model = null;
 let loading = null;
-let stopRequested = false;
+let stopper = null;
 
 const post = (msg) => self.postMessage(msg);
 
@@ -105,7 +106,8 @@ async function ensureLoaded() {
 }
 
 async function generate({ id, system, input, maxTokens }) {
-  stopRequested = false;
+  // Fresh each run so a previous "stop" can't cancel this one instantly.
+  stopper = new InterruptableStoppingCriteria();
   await ensureLoaded();
 
   const messages = [
@@ -137,10 +139,10 @@ async function generate({ id, system, input, maxTokens }) {
     top_p: 0.9,
     repetition_penalty: 1.1,
     streamer,
-    stopping_criteria: {
-      // Called between tokens; returning true ends generation early.
-      _call: () => stopRequested,
-    },
+    // Must be an ITERABLE of criteria. Transformers.js merges this with its own
+    // list via `extend(t){for(let e of t)...}`, so a bare object — or even a
+    // lone criterion instance — throws "requires ...iterable[Symbol.iterator]".
+    stopping_criteria: [stopper],
   });
 
   post({ type: 'done', id, output: text.trim() });
@@ -157,7 +159,7 @@ self.addEventListener('message', async (event) => {
     } else if (type === 'generate') {
       await generate(event.data);
     } else if (type === 'stop') {
-      stopRequested = true;
+      if (stopper) stopper.interrupt();
     }
   } catch (err) {
     post({

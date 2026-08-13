@@ -6,11 +6,11 @@
    'transformers-cache', so the two don't overlap and we must never delete
    caches we didn't create — that would throw away an 811MB download. */
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = `writers-flow-shell-${VERSION}`;
 
-const LIBRARY =
-  'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0/dist/transformers.web.js';
+// Keep this identical to the import in worker.js.
+const LIBRARY = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0';
 
 const SHELL_FILES = [
   './',

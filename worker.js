@@ -8,12 +8,17 @@
    in the browser's Cache API, which is what makes the app work with no signal
    after the first run. */
 
+// Must be the package root, NOT /dist/transformers.web.js. That dist file
+// imports 'onnxruntime-common' and 'onnxruntime-web/webgpu' as bare specifiers,
+// which no browser can resolve without an import map — it throws on the first
+// line and takes this whole worker down with it. The package root is the build
+// jsdelivr has already resolved: self-contained, no further imports.
 import {
   AutoModelForCausalLM,
   AutoTokenizer,
   TextStreamer,
   env,
-} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0/dist/transformers.web.js';
+} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0';
 
 const MODEL_ID = 'LiquidAI/LFM2.5-1.2B-Instruct-ONNX';
 

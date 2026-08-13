@@ -287,6 +287,14 @@ textarea.nudge { border-color: var(--accent); animation: nudge .4s ease; }
 .gate-card h2 { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; margin: 0 0 12px; }
 .gate-body { color: var(--text-muted); font-size: .95rem; margin-bottom: 18px; text-align: left; }
 .gate-body a { color: var(--accent); }
+
+/* Error text is meant to be read aloud or typed out to someone helping. */
+.gate-body .detail {
+  display: block; background: var(--output-bg); color: var(--text);
+  border-radius: var(--radius-sm); padding: 10px 12px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: .8rem; line-height: 1.5; overflow-wrap: anywhere;
+}
 .gate-card .btn { width: 100%; }
 
 .bar { margin-bottom: 16px; }

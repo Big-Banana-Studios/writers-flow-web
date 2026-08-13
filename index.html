@@ -75,12 +75,14 @@
 
 </div>
 
-<!-- Covers the app until the model is on the device and loaded. -->
-<div class="gate" id="gate" hidden>
+<!-- Covers the app until the model is on the device and loaded. Visible from the
+     start on purpose: until the model is ready the app behind it cannot be used,
+     and a page that looks ready but isn't is worse than one that says so. -->
+<div class="gate" id="gate">
   <div class="gate-card">
     <div class="gate-leaf">🍂</div>
-    <h2 id="gateTitle">Getting ready…</h2>
-    <div class="gate-body" id="gateBody"></div>
+    <h2 id="gateTitle">Checking your phone…</h2>
+    <div class="gate-body" id="gateBody">Seeing whether this device can run the writing model.</div>
     <div class="bar" id="bar" hidden>
       <div class="bar-track"><div class="bar-fill" id="barFill"></div></div>
       <p class="bar-label" id="barLabel"></p>

@@ -60,6 +60,39 @@ const fileProgress = new Map();
 
 const worker = new Worker('./worker.js', { type: 'module' });
 
+/* If the worker dies before it can answer — a failed import, an unsupported
+   browser, a bad network — there is no message to react to, and without this
+   the app sits on "Checking…" forever looking like it's still working. */
+let answered = false;
+
+function workerFailed(detail) {
+  if (answered) return;
+  answered = true;
+  el.status.className = 'status is-error';
+  el.statusText.textContent = "Couldn't start";
+  showGate(
+    "The app couldn't start",
+    'The part that runs the model failed to load.<br><br>'
+    + `<code class="detail">${escapeHtml(detail)}</code><br><br>`
+    + 'If you are offline, connect and reload. Otherwise '
+    + '<a href="./check.html">run the compatibility check</a>.',
+    'Reload',
+    () => window.location.reload(),
+  );
+}
+
+worker.addEventListener('error', (e) => {
+  console.error('worker error', e);
+  workerFailed(e.message || 'The worker script failed to load.');
+});
+
+worker.addEventListener('messageerror', () => workerFailed('The worker sent something unreadable.'));
+
+// Nothing here should take long — it only inspects the device, no downloads.
+window.setTimeout(() => {
+  workerFailed('Timed out waiting for the graphics check. The model library may have failed to load.');
+}, 20000);
+
 /* ------------------------------------------------------------- markdown */
 
 function escapeHtml(text) {
@@ -277,6 +310,8 @@ function renderProgress() {
 
 worker.addEventListener('message', (event) => {
   const msg = event.data;
+
+  if (msg.type === 'support' || msg.type === 'error') answered = true;
 
   switch (msg.type) {
     case 'support':

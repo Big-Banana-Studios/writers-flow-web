@@ -1,0 +1,17 @@
+# Never commit model weights — GitHub rejects files over 100MB, and Pages
+# refuses to serve Git LFS files. The model is fetched from HuggingFace's CDN
+# at runtime instead.
+*.onnx
+*.onnx_data
+*.onnx_data_*
+models/
+
+# OS and editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# Node, if we add a build step later
+node_modules/

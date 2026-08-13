@@ -9,26 +9,17 @@
 import { TABS, TAB_BY_ID } from './prompts.js';
 
 // Bump on every deploy, and keep identical to VERSION in sw.js.
-const APP_VERSION = 'v5';
+const APP_VERSION = 'v6';
 
 const HISTORY_LIMIT = 5;
-const MODEL_MB = 811;   // q4    — measured from the Hugging Face CDN
-const LIGHT_MB = 725;   // q4f16 — float16 build, smaller file and half the
-                        //         runtime memory
+const MODEL_MB = 811;   // measured from the Hugging Face CDN
 const CACHED_FLAG = 'wf-model-cached';
-const DTYPE_KEY = 'wf-dtype';
 
 /* Signs that the GPU gave out rather than the code being wrong. Chrome reports
    a lost WebGPU device as a failure to build a compute pipeline, so the message
    names the pipeline and not the memory. Seen on an 8GB phone that loaded the
    model fine and then died on the first attention layer. */
 const GPU_LOST = /Instance reference no longer exists|device.*lost|compute pipeline|OrtRun/i;
-
-function storedDtype() {
-  try { return localStorage.getItem(DTYPE_KEY) || null; } catch { return null; }
-}
-
-const modelSizeMb = () => (storedDtype() === 'q4f16' ? LIGHT_MB : MODEL_MB);
 
 const $ = (id) => document.getElementById(id);
 
@@ -311,26 +302,14 @@ function showGate(title, body, actionLabel, onAction) {
 
 const hideGate = () => { el.gate.hidden = true; el.bar.hidden = true; };
 
-/* The GPU ran out of room. Offer the half-memory build rather than switching
-   silently — it means fetching a different file, and starting an ~800MB
-   download on someone's phone without asking is not ours to decide. */
-function offerLighterModel(detail) {
-  showGate(
-    'This phone ran out of graphics memory',
-    'The model loaded, but the phone gave up when it started writing. '
-    + 'There is a lighter build that uses about half the memory while writing — '
-    + 'same model, same quality.<br><br>'
-    + `Switching means downloading it once (about ${LIGHT_MB} MB). `
-    + '<strong>Use wifi.</strong><br><br>'
-    + `<code class="detail">${escapeHtml(detail || '')}</code>`,
-    'Use the lighter model',
-    () => {
-      try {
-        localStorage.setItem(DTYPE_KEY, 'q4f16');
-        localStorage.removeItem(CACHED_FLAG);
-      } catch { /* private mode */ }
-      window.location.reload();
-    },
+/* The GPU ran out of room. Say so plainly and name the computer version, rather
+   than offering a workaround — there isn't one on this hardware. */
+function reportOutOfMemory(detail) {
+  showError(
+    'This device ran out of graphics memory. The model loaded, but the phone '
+    + "couldn't hold it while writing. Writer's Flow needs a phone with more "
+    + 'memory to spare — the computer version is unaffected.',
+    detail,
   );
 }
 
@@ -342,7 +321,7 @@ function startDownload() {
   el.gateTitle.textContent = 'Downloading the model';
   el.gateBody.innerHTML =
     'This happens once. Keep this screen open — you can close it afterwards and the app will still work offline.';
-  worker.postMessage({ type: 'load', dtype: storedDtype() });
+  worker.postMessage({ type: 'load' });
 }
 
 function renderProgress() {
@@ -354,7 +333,7 @@ function renderProgress() {
   const pct = Math.min(100, (loaded / total) * 100);
   el.barFill.style.width = pct.toFixed(1) + '%';
   el.barLabel.textContent =
-    `${(loaded / 1048576).toFixed(0)} MB of about ${modelSizeMb()} MB · ${pct.toFixed(0)}%`;
+    `${(loaded / 1048576).toFixed(0)} MB of about ${MODEL_MB} MB · ${pct.toFixed(0)}%`;
 }
 
 worker.addEventListener('message', (event) => {
@@ -370,11 +349,11 @@ worker.addEventListener('message', (event) => {
           showGate('Waking the model up', 'Reading it back from this device. No download needed.', null);
           el.bar.hidden = false;
           el.barLabel.textContent = 'Loading…';
-          worker.postMessage({ type: 'load', dtype: storedDtype() });
+          worker.postMessage({ type: 'load' });
         } else {
           showGate(
             'One download to go',
-            `Writer's Flow needs to fetch the writing model — about <strong>${modelSizeMb()} MB</strong>, once. `
+            `Writer's Flow needs to fetch the writing model — about <strong>${MODEL_MB} MB</strong>, once. `
             + 'After that it stays on your phone and works with no signal.<br><br>'
             + '<strong>Use wifi, not mobile data.</strong>',
             'Download the model',
@@ -419,10 +398,7 @@ worker.addEventListener('message', (event) => {
       localStorage.setItem(CACHED_FLAG, '1');
       hideGate();
       el.status.className = 'status is-ok';
-      // Naming the build makes it obvious whether a switch actually took.
-      el.statusText.textContent = msg.dtype === 'q4f16'
-        ? 'Ready · offline · light'
-        : 'Ready · offline';
+      el.statusText.textContent = 'Ready · offline';
       setLoading(false);
       break;
 
@@ -455,8 +431,8 @@ worker.addEventListener('message', (event) => {
           'Try again',
           startDownload,
         );
-      } else if (GPU_LOST.test(msg.message || '') && storedDtype() !== 'q4f16') {
-        offerLighterModel(msg.message);
+      } else if (GPU_LOST.test(msg.message || '')) {
+        reportOutOfMemory(msg.message);
       } else {
         showError('Something went wrong. Try again in a moment.', msg.message);
       }
@@ -684,7 +660,11 @@ function init() {
     el.installBtn.hidden = true;
   });
 
-  worker.postMessage({ type: 'check', dtype: storedDtype() });
+  // Clears the preference left by the short-lived lighter-model option, so a
+  // device that took it doesn't keep loading a build the app no longer offers.
+  try { localStorage.removeItem('wf-dtype'); } catch { /* private mode */ }
+
+  worker.postMessage({ type: 'check' });
 
   showVersion();
 

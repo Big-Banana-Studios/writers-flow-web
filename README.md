@@ -63,20 +63,42 @@ phone was willing to give. Send me those numbers.
 
 ---
 
-## Honest expectations
+## What this needs to run
 
-**Speed is unknown until you try it.** Your phone's GPU might beat your laptop's
-CPU or lose to it. The computer version manages about 14 tokens a second.
+Tested, on the actual devices:
 
-**It may crash on some phones.** Transformers.js has open bug reports about
-models this size on mobile — mostly iPhones, which is why Android is the better
-bet. If it dies partway through, that's the known failure, not something you did.
+| Device | Result |
+|---|---|
+| Desktop PC, Chrome | Works |
+| ASUS ROG Phone (12–16 GB RAM) | Works |
+| Samsung Galaxy S24 (8 GB RAM) | **Loads, then fails when writing** |
 
-**The first download is 811 MB.** Wifi only. It's cached afterwards, but if you
-clear your browser data it downloads again.
+The S24 downloads the model and loads it, then loses the GPU on the first
+attention layer:
 
-**Storage.** The model sits in your phone's browser storage. Installing to the
-home screen makes the browser far less likely to clear it.
+```
+Failed to create a WebGPU compute pipeline:
+A valid external Instance reference no longer exists
+```
+
+That is Chrome reporting a lost graphics device — the phone couldn't hold the
+model while generating. The app now says so plainly instead of showing a generic
+error.
+
+**So: this wants a phone with memory to spare.** Around 12 GB has been proven to
+work; 8 GB has been proven not to. Somewhere in between is untested.
+
+A lighter float16 build of the same model was tried and then removed
+deliberately — see the note at the bottom.
+
+**Other things worth knowing:**
+
+- **Speed varies by device.** The computer version manages about 14 tokens a
+  second; a phone GPU may be faster or slower.
+- **The first download is 811 MB.** Wifi only. Cached afterwards, but clearing
+  browser data downloads it again.
+- **Storage.** The model lives in the browser's storage. Installing to the home
+  screen makes the browser far less likely to clear it.
 
 ---
 
@@ -109,5 +131,21 @@ why the repo is tiny and the first run is slow.
 
 ---
 
+### On the lighter model that isn't here
+
+There is a `q4f16` build of the same Liquid model — identical 4-bit weights, but
+float16 rather than float32 for everything else, so about half the memory while
+writing (725 MB instead of 811 MB). It was built as an automatic fallback for
+devices that ran out of graphics memory, then removed on request.
+
+The reasoning: swapping the model out underneath the writer to work around a
+hardware limit trades a clear failure for a vague one. Better that the app runs
+one model well and says honestly when a device can't handle it. If a
+lower-memory option is ever wanted again, it's `dtype: 'q4f16'` in
+[`worker.js`](worker.js) — one line.
+
+---
+
 The computer version lives in `../writers-flow/` and is completely independent.
-Neither one affects the other.
+It has no hardware constraints of this kind and is the one to use day to day
+until the phone hardware is there. Neither version affects the other.

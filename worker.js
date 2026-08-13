@@ -29,30 +29,18 @@ env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.useWasmCache = true;
 
+// 4-bit weights. The float16 variant uses less memory but is a different build,
+// and this app deliberately runs one model rather than switching underneath the
+// writer — a device that can't hold it is told so plainly instead.
+const DTYPE = 'q4';
+
 let tokenizer = null;
 let model = null;
 let loading = null;
 let stopper = null;
-let support = null;        // cached; see checkSupport
-let preferredDtype = null; // set by the page, persists across reloads
+let support = null; // cached; see checkSupport
 
 const post = (msg) => self.postMessage(msg);
-
-/* q4     — 4-bit weights, float32 KV cache and activations.
-   q4f16  — same 4-bit weights, float16 everywhere else. Roughly half the
-            runtime memory, which is the difference between working and losing
-            the GPU device on a phone with less RAM to spare.
-
-   Safari defaults to q4f16 because it prefers float16 throughout. Everything
-   else defaults to q4 and can be moved to q4f16 by the page if the device
-   turns out not to cope. */
-function chooseDtype() {
-  if (preferredDtype) return preferredDtype;
-  const isSafari = typeof env.isSafari === 'function'
-    ? env.isSafari()
-    : /^((?!chrome|android).)*safari/i.test(self.navigator.userAgent);
-  return isSafari ? 'q4f16' : 'q4';
-}
 
 /* Cached deliberately. Each requestAdapter() hands back an adapter that is then
    dropped for the garbage collector, and a released adapter is one of the ways
@@ -84,8 +72,7 @@ async function load() {
     throw err;
   }
 
-  const dtype = chooseDtype();
-  post({ type: 'load-start', dtype });
+  post({ type: 'load-start', dtype: DTYPE });
 
   // Reports bytes as each file comes down, so the first run can show real
   // progress instead of an unexplained several-minute wait.
@@ -105,11 +92,11 @@ async function load() {
   tokenizer = await AutoTokenizer.from_pretrained(MODEL_ID, { progress_callback });
   model = await AutoModelForCausalLM.from_pretrained(MODEL_ID, {
     device: 'webgpu',
-    dtype,
+    dtype: DTYPE,
     progress_callback,
   });
 
-  post({ type: 'ready', dtype });
+  post({ type: 'ready', dtype: DTYPE });
 }
 
 async function ensureLoaded() {
@@ -169,12 +156,9 @@ async function generate({ id, system, input, maxTokens }) {
 self.addEventListener('message', async (event) => {
   const { type } = event.data;
 
-  // The page owns this choice and remembers it between visits.
-  if (event.data.dtype) preferredDtype = event.data.dtype;
-
   try {
     if (type === 'check') {
-      post({ type: 'support', ...(await checkSupport()), dtype: chooseDtype() });
+      post({ type: 'support', ...(await checkSupport()) });
     } else if (type === 'load') {
       await ensureLoaded();
     } else if (type === 'generate') {

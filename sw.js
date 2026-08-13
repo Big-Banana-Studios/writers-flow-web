@@ -9,7 +9,7 @@
 // Bump on every deploy, and keep identical to APP_VERSION in app.js. The
 // sidebar shows both: if they disagree, this worker is stale and the device is
 // still being served old files.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL = `writers-flow-shell-${VERSION}`;
 
 // Keep this identical to the import in worker.js.

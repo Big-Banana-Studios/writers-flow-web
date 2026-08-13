@@ -246,6 +246,19 @@ textarea.nudge { border-color: var(--accent); animation: nudge .4s ease; }
 
 .error-note { color: var(--accent); font-size: .95rem; margin: 0; }
 
+.error-detail { margin-top: 12px; }
+.error-detail summary {
+  cursor: pointer; color: var(--text-muted); font-size: .82rem;
+  padding: 4px 0; list-style: revert;
+}
+.error-detail .detail {
+  display: block; margin-top: 8px; background: var(--bg);
+  border-radius: var(--radius-sm); padding: 10px 12px; color: var(--text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: .78rem; line-height: 1.5; overflow-wrap: anywhere;
+  -webkit-user-select: all; user-select: all;   /* one tap selects it all to copy */
+}
+
 /* ------------------------------------------------------------- history */
 
 .history { margin-top: -4px; }

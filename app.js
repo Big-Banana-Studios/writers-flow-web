@@ -213,9 +213,16 @@ function showLoading() {
     '<div class="loading"><span class="leaf">🍃</span><span>Thinking it over…</span></div>';
 }
 
-function showError(message) {
+/* `detail` is the raw error text. It's tucked behind a disclosure rather than
+   dropped, because the phone has no console — without this, diagnosing a
+   failure there means reproducing it on a computer first. */
+function showError(message, detail) {
   el.outputCard.hidden = false;
-  el.output.innerHTML = `<p class="error-note">${escapeHtml(message)}</p>`;
+  el.output.innerHTML = `<p class="error-note">${escapeHtml(message)}</p>`
+    + (detail
+      ? `<details class="error-detail"><summary>What went wrong</summary>`
+        + `<code class="detail">${escapeHtml(detail)}</code></details>`
+      : '');
 }
 
 function setLoading(loading) {
@@ -404,7 +411,7 @@ worker.addEventListener('message', (event) => {
           startDownload,
         );
       } else {
-        showError('Something went wrong. Try again in a moment.');
+        showError('Something went wrong. Try again in a moment.', msg.message);
       }
       setLoading(false);
       break;

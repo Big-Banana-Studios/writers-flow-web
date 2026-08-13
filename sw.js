@@ -9,7 +9,7 @@
 // Bump on every deploy, and keep identical to APP_VERSION in app.js. The
 // sidebar shows both: if they disagree, this worker is stale and the device is
 // still being served old files.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL = `writers-flow-shell-${VERSION}`;
 
 // Keep this identical to the import in worker.js.
@@ -32,9 +32,14 @@ const SHELL_FILES = [
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL);
-    // Our own files must all land; the CDN library is allowed to fail here
-    // (no signal on first load) and gets picked up by the fetch handler later.
-    await cache.addAll(SHELL_FILES);
+    // cache.addAll() would read through the browser's HTTP cache, and GitHub
+    // Pages sends max-age=600 — so a fresh install could enshrine files up to
+    // ten minutes old. 'reload' forces a real network fetch.
+    await Promise.all(SHELL_FILES.map(async (file) => {
+      const response = await fetch(new Request(file, { cache: 'reload' }));
+      if (!response.ok) throw new Error(`${file} returned ${response.status}`);
+      await cache.put(file, response);
+    }));
     try {
       await cache.add(new Request(LIBRARY, { mode: 'cors' }));
     } catch (err) {
@@ -89,10 +94,18 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // App files: try the network so edits show up, fall back to cache offline.
+  /* App files: try the network so edits show up, fall back to cache offline.
+
+     `cache: 'no-cache'` is load-bearing, not a tweak. A plain fetch() reads the
+     browser's HTTP cache first, and GitHub Pages sends max-age=600 — so for ten
+     minutes after a deploy this "network-first" handler would serve the OLD
+     file and never touch the network. That is exactly how a stale app.js got
+     paired with a fresh index.html. 'no-cache' still uses the cache, but always
+     revalidates with the server first, so an unchanged file costs a cheap 304
+     and a changed one always arrives. */
   event.respondWith((async () => {
     try {
-      const response = await fetch(request);
+      const response = await fetch(request, { cache: 'no-cache' });
       if (response.ok) (await caches.open(SHELL)).put(request, response.clone());
       return response;
     } catch {

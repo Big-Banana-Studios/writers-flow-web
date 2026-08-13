@@ -9,7 +9,7 @@
 import { TABS, TAB_BY_ID } from './prompts.js';
 
 // Bump on every deploy, and keep identical to VERSION in sw.js.
-const APP_VERSION = 'v3';
+const APP_VERSION = 'v4';
 
 const HISTORY_LIMIT = 5;
 const MODEL_MB = 811;

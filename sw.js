@@ -6,7 +6,10 @@
    'transformers-cache', so the two don't overlap and we must never delete
    caches we didn't create — that would throw away an 811MB download. */
 
-const VERSION = 'v2';
+// Bump on every deploy, and keep identical to APP_VERSION in app.js. The
+// sidebar shows both: if they disagree, this worker is stale and the device is
+// still being served old files.
+const VERSION = 'v3';
 const SHELL = `writers-flow-shell-${VERSION}`;
 
 // Keep this identical to the import in worker.js.
@@ -53,6 +56,13 @@ self.addEventListener('activate', (event) => {
     );
     await self.clients.claim();
   })());
+});
+
+// Lets the page ask which worker version is actually in control.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'version' && event.ports[0]) {
+    event.ports[0].postMessage({ version: VERSION });
+  }
 });
 
 self.addEventListener('fetch', (event) => {

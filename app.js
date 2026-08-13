@@ -8,6 +8,9 @@
 
 import { TABS, TAB_BY_ID } from './prompts.js';
 
+// Bump on every deploy, and keep identical to VERSION in sw.js.
+const APP_VERSION = 'v3';
+
 const HISTORY_LIMIT = 5;
 const MODEL_MB = 811;
 const CACHED_FLAG = 'wf-model-cached';
@@ -38,6 +41,7 @@ const el = {
   historyToggle: $('historyToggle'),
   historyList: $('historyList'),
   historyCount: $('historyCount'),
+  version: $('version'),
   gate: $('gate'),
   gateTitle: $('gateTitle'),
   gateBody: $('gateBody'),
@@ -531,6 +535,50 @@ function setTheme(theme) {
   try { localStorage.setItem('wf-theme', theme); } catch { /* private mode */ }
 }
 
+/* Version readout.
+
+   APP_VERSION alone would be misleading: app.js is fetched network-first, so it
+   reports the newest version even while a stale service worker is still handing
+   out old cached files — the exact situation this indicator exists to catch. So
+   we also ask the worker in control what version *it* is, and show both whenever
+   they disagree. */
+
+function askWorkerVersion() {
+  const controller = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (!controller) return Promise.resolve(null);
+
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (e) => resolve((e.data && e.data.version) || null);
+    // An old worker predating this feature never replies, which is itself the
+    // answer: it's stale.
+    window.setTimeout(() => resolve(null), 2500);
+    controller.postMessage({ type: 'version' }, [channel.port2]);
+  });
+}
+
+async function showVersion() {
+  el.version.textContent = APP_VERSION;
+  el.version.className = 'version';
+
+  if (!('serviceWorker' in navigator)) return;
+
+  const cached = await askWorkerVersion();
+
+  if (!cached) {
+    // No worker in control yet — normal on a first visit, before it activates.
+    el.version.textContent = `${APP_VERSION} · no cache yet`;
+  } else if (cached === APP_VERSION) {
+    el.version.textContent = `${APP_VERSION} · up to date`;
+    el.version.classList.add('is-ok');
+  } else {
+    el.version.textContent = `${APP_VERSION} · cache ${cached} — reload`;
+    el.version.classList.add('is-stale');
+    el.version.title = `This page is ${APP_VERSION} but the cache serving it is ${cached}. `
+      + 'Reload once more to pick up the new version.';
+  }
+}
+
 function openSidebar() {
   el.sidebar.classList.add('is-open');
   el.scrim.hidden = false;
@@ -595,8 +643,16 @@ function init() {
 
   worker.postMessage({ type: 'check' });
 
+  showVersion();
+
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW failed', e));
+    navigator.serviceWorker.register('./sw.js')
+      .then((reg) => reg.update())        // check for a new worker on every open
+      .catch((e) => console.warn('SW failed', e));
+
+    // Fires when a newly installed worker takes over, so the readout corrects
+    // itself without needing another manual reload.
+    navigator.serviceWorker.addEventListener('controllerchange', showVersion);
   }
 }
 

@@ -135,6 +135,26 @@ body::before {
 .status.is-ok    .status-dot { background: #7A9A65; }
 .status.is-error .status-dot { background: var(--accent); }
 
+/* Deploy indicator: says which version is running and whether the cache agrees. */
+.version {
+  margin: 0;
+  font-size: .7rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+}
+
+.version.is-ok { color: #7A9A65; }
+
+.version.is-stale {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 999px;
+  padding: 3px 9px;
+  align-self: flex-start;
+  font-weight: 600;
+}
+
 .menu-toggle {
   position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 12px; z-index: 40;
   border: 0; background: var(--bg-sidebar); color: var(--text);
